@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0A0A0A" />
+  <title>Link WhatsApp · WALLYJAYTECH-MD</title>
+  <meta name="description" content="Link your WhatsApp account to WALLYJAYTECH-MD with a pairing code, QR code, or session ID." />
+  <link rel="icon" href="/bot.jpg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Orbitron:wght@600;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="/bot.jpg" alt="" width="40" height="40" class="brand-mark" />
+      <div>
+        <p class="brand-name">WALLYJAYTECH-MD</p>
+        <p class="brand-sub">Session &amp; pairing</p>
+      </div>
+    </div>
+    <p class="pill" id="status-pill" data-tone="muted" role="status" aria-live="polite">
+      <span class="pill-dot" aria-hidden="true"></span><span id="status-text">Checking…</span>
+    </p>
+  </header>
+
+  <main class="layout">
+    <section class="panel" aria-labelledby="setup-title">
+      <h1 id="setup-title" class="title">Link your WhatsApp</h1>
+      <p class="lede">Connect the bot to your account. Your session is saved on this server, so you only need to do this once.</p>
+
+      <div id="notice" class="notice" hidden></div>
+
+      <form id="unlock-form" class="stack" hidden>
+        <label for="unlock-input" class="label">Pairing password</label>
+        <p class="hint">This bot is protected. Enter the <code>PAIRING_PASSWORD</code> set on the server.</p>
+        <input id="unlock-input" type="password" class="input" autocomplete="current-password" required />
+        <button type="submit" class="btn btn-primary">Unlock</button>
+      </form>
+
+      <div id="setup" hidden>
+        <div class="tabs" role="tablist" aria-label="Connection method">
+          <button type="button" role="tab" class="tab" id="tab-pairing" aria-controls="pane-pairing" aria-selected="true">Pair code</button>
+          <button type="button" role="tab" class="tab" id="tab-qr" aria-controls="pane-qr" aria-selected="false" tabindex="-1">QR code</button>
+          <button type="button" role="tab" class="tab" id="tab-session" aria-controls="pane-session" aria-selected="false" tabindex="-1">Session ID</button>
+        </div>
+
+        <form id="pane-pairing" role="tabpanel" aria-labelledby="tab-pairing" class="stack">
+          <label for="number-input" class="label">WhatsApp number</label>
+          <div class="input-prefix">
+            <span aria-hidden="true">+</span>
+            <input id="number-input" name="number" type="tel" inputmode="numeric" autocomplete="tel" class="input" placeholder="2348012345678" maxlength="18" required aria-describedby="number-hint" />
+          </div>
+          <p id="number-hint" class="hint">Country code first, no spaces or leading zero. Example: 234 for Nigeria.</p>
+          <button type="submit" class="btn btn-primary" data-busy-label="Requesting code…">Get pairing code</button>
+        </form>
+
+        <form id="pane-qr" role="tabpanel" aria-labelledby="tab-qr" class="stack" hidden>
+          <p class="hint">Best when this page is open on a different device from the phone you are linking.</p>
+          <button type="submit" class="btn btn-primary" data-busy-label="Preparing QR…">Show QR code</button>
+        </form>
+
+        <form id="pane-session" role="tabpanel" aria-labelledby="tab-session" class="stack" hidden>
+          <label for="session-input" class="label">Session ID</label>
+          <textarea id="session-input" class="input textarea" rows="4" spellcheck="false" autocomplete="off" placeholder="WALLYJAYTECH-MD~eyJub2lzZUtleSI6…" required></textarea>
+          <p class="hint">Paste a session ID you generated earlier. Treat it like a password: anyone with it controls the bot.</p>
+          <button type="submit" class="btn btn-primary" data-busy-label="Restoring…">Restore session</button>
+        </form>
+      </div>
+
+      <div id="linked-actions" class="stack" hidden>
+        <p class="hint">Unlinking signs the bot out of WhatsApp and deletes the saved session from this server.</p>
+        <button type="button" id="logout-btn" class="btn btn-ghost">Unlink this account</button>
+      </div>
+    </section>
+
+    <section class="panel panel-live" aria-labelledby="live-title" aria-live="polite">
+      <h2 id="live-title" class="sr-only">Connection</h2>
+
+      <div id="view-idle" class="view">
+        <p class="eyebrow">How it works</p>
+        <ol class="steps">
+          <li><strong>Enter your number</strong> and request a code.</li>
+          <li>On your phone, open WhatsApp <span class="path">Settings → Linked devices → Link a device</span>.</li>
+          <li>Tap <span class="path">Link with phone number instead</span> and type the 8-character code.</li>
+        </ol>
+        <p class="footnote">After linking, the bot sends a welcome message to your own chat, joins the WALLYJAYTECH support group, and follows the update channel.</p>
+      </div>
+
+      <div id="view-starting" class="view" hidden>
+        <div class="spinner" aria-hidden="true"></div>
+        <p class="view-title">Contacting WhatsApp…</p>
+        <p class="hint">This usually takes a few seconds.</p>
+      </div>
+
+      <div id="view-code" class="view" hidden>
+        <p class="eyebrow">Your pairing code</p>
+        <div id="code-tiles" class="code-tiles" aria-label="Pairing code"></div>
+        <div class="row">
+          <button type="button" id="copy-btn" class="btn btn-primary btn-sm">Copy code</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="regenerate">Get a new code</button>
+        </div>
+        <p class="hint" id="code-age"></p>
+        <ol class="steps steps-compact">
+          <li>WhatsApp <span class="path">Settings → Linked devices</span></li>
+          <li><span class="path">Link a device → Link with phone number instead</span></li>
+          <li>Enter the code above. This page updates when it connects.</li>
+        </ol>
+      </div>
+
+      <div id="view-qr" class="view" hidden>
+        <p class="eyebrow">Scan with WhatsApp</p>
+        <img id="qr-img" class="qr" alt="WhatsApp login QR code" width="280" height="280" />
+        <p class="hint">WhatsApp <span class="path">Settings → Linked devices → Link a device</span>, then point your camera here. The code refreshes automatically.</p>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="cancel">Cancel</button>
+      </div>
+
+      <div id="view-connecting" class="view" hidden>
+        <div class="spinner" aria-hidden="true"></div>
+        <p class="view-title">Reconnecting saved session…</p>
+        <p class="hint">If this takes longer than a minute, the session may have expired. Unlink and pair again.</p>
+      </div>
+
+      <div id="view-connected" class="view" hidden>
+        <div class="check" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+        </div>
+        <p class="view-title">Bot is online</p>
+        <p class="connected-number" id="connected-number"></p>
+        <p class="hint">Send <code>.menu</code> in any chat to get started.</p>
+      </div>
+
+      <div id="view-problem" class="view" hidden>
+        <p class="view-title" id="problem-title">Connection stopped</p>
+        <p class="hint" id="problem-text"></p>
+        <button type="button" class="btn btn-primary btn-sm" data-action="regenerate">Try again</button>
+      </div>
+
+      <div id="view-managed" class="view" hidden>
+        <p class="view-title">Managed by the dashboard</p>
+        <p class="hint">This server receives its WhatsApp slots from the WALLYJAYTECH dashboard. Link or restart your bot from there.</p>
+      </div>
+
+      <div id="view-locked" class="view" hidden>
+        <p class="view-title">Locked</p>
+        <p class="hint">Unlock with the pairing password to see the connection status.</p>
+      </div>
+    </section>
+
+    <details class="panel log" id="log-panel">
+      <summary>Activity log</summary>
+      <ol id="log-list" class="log-list"></ol>
+    </details>
+  </main>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

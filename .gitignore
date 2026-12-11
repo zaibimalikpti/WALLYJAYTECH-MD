@@ -31,3 +31,12 @@ node_modules
 
 
 
+
+# WhatsApp session credentials (never commit)
+session_slot_*/
+session_backup_slot_*/
+
+# Runtime state written by the bot
+baileys_store.json
+data/owner_lang.json
+pnpm-lock.yaml

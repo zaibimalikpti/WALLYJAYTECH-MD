@@ -76,12 +76,27 @@ function isSessionRegistered(dir) {
     }
 }
 
+const slotListeners = new Map();
+const slotKey = (tier, slotNumber) => `${String(tier || '').toLowerCase()}:${Number(slotNumber)}`;
+const stripAnsi = (s) => String(s).replace(/\x1b\[[0-9;]*m/g, '');
+
+function emitSlotEvent(tier, slotNumber, event) {
+    const listener = slotListeners.get(slotKey(tier, slotNumber));
+    if (typeof listener !== 'function') return;
+    try { listener(event); } catch (e) {}
+}
+
+function isManagerConfigured() {
+    return Boolean(getServerId() && process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY);
+}
+
 async function appendSlotLog(slotNumber, message, tier = null) {
     const tierTag = tier ? `[${String(tier).toUpperCase()}] ` : '';
     const formatted = typeof message === 'string' && message.startsWith(`[Bot ${slotNumber}]`)
         ? message
         : `[Bot ${slotNumber}] ${tierTag}${message}`;
     log(formatted);
+    emitSlotEvent(tier, slotNumber, { type: 'log', message: stripAnsi(message) });
 
     const serverId = getServerId();
     if (!serverId || !process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_KEY) return;
@@ -404,11 +419,13 @@ function createSlotRunner(slotConfig, startDelayMs = 0) {
     const slotNumber = Number(slotConfig.slot_number || 1);
     const tier = String(slotConfig.tier || process.env.BOT_TIER || 'free').toLowerCase();
     const userId = slotConfig.user_id || process.env.USER_ID || null;
-    const phoneNumber = slotConfig.whatsapp_number || process.env.WHATSAPP_NUMBER || "2348155763709";
+    const phoneNumber = String(slotConfig.whatsapp_number || process.env.WHATSAPP_NUMBER || '');
     const connectionMethod = slotConfig.connection_method || process.env.CONNECTION_METHOD || "pairing";
     const pairingCode = String(connectionMethod).toLowerCase() === 'pairing';
     const sessionDir = `./session_slot_${tier}_${slotNumber}`;
     const backupDir = `./session_backup_slot_${tier}_${slotNumber}`;
+    const emit = (event) => emitSlotEvent(tier, slotNumber, event);
+    if (typeof slotConfig.onEvent === 'function') slotListeners.set(slotKey(tier, slotNumber), slotConfig.onEvent);
 
     let stopped = false;
     let shouldMarkOfflineOnClose = true;
@@ -444,6 +461,7 @@ function createSlotRunner(slotConfig, startDelayMs = 0) {
                     : `🆕 Preparing ${pairingCode ? 'Pairing Code' : 'QR Code'} authentication...`) + c.reset,
                 tier
             );
+            emit({ type: 'status', status: alreadyRegistered ? 'connecting' : 'pairing', method: pairingCode ? 'pairing' : 'qr' });
 
             if (!alreadyRegistered && userId && slotNumber) {
                 await patchSlotRow(userId, tier, slotNumber, {
@@ -536,8 +554,11 @@ function createSlotRunner(slotConfig, startDelayMs = 0) {
             if (pairingCode && !XeonBotInc.authState.creds.registered && !XeonBotInc.authState.creds.me?.id) {
                 if (useMobile) throw new Error('Cannot use pairing code with mobile api');
                 let pn = phoneNumber.replace(/[^0-9]/g, '');
-                if (!require('awesome-phonenumber')('+' + pn).isValid()) {
-                    await appendSlotLog(slotNumber, c.red + 'Invalid WhatsApp number.' + c.reset, tier);
+                if (!pn || !require('awesome-phonenumber')('+' + pn).isValid()) {
+                    await appendSlotLog(slotNumber, c.red + (pn ? 'Invalid WhatsApp number.' : 'No WhatsApp number configured for pairing.') + c.reset, tier);
+                    emit({ type: 'error', message: pn ? 'That WhatsApp number is not valid. Include the country code, e.g. 2348012345678.' : 'No WhatsApp number was provided.' });
+                    stopped = true;
+                    try { XeonBotInc.ws?.close?.(); } catch (e) {}
                     return XeonBotInc;
                 }
                 setTimeout(async () => {
@@ -550,8 +571,12 @@ function createSlotRunner(slotConfig, startDelayMs = 0) {
                         let code = await XeonBotInc.requestPairingCode(pn);
                         code = code?.match(/.{1,4}/g)?.join("-") || code;
                         await appendSlotLog(slotNumber, c.bgGreen + c.black + 'Code: ' + code + c.reset, tier);
+                        emit({ type: 'code', method: 'pairing', code });
                         await sendCodeToSupabase(code, 'pairing', userId, tier, slotNumber);
-                    } catch (e) {}
+                    } catch (e) {
+                        await appendSlotLog(slotNumber, c.red + '❌ Could not generate pairing code: ' + (e?.message || e) + c.reset, tier);
+                        emit({ type: 'error', message: 'WhatsApp did not return a pairing code. Wait a moment and request a new one.' });
+                    }
                 }, 3000);
             }
 
@@ -565,6 +590,7 @@ function createSlotRunner(slotConfig, startDelayMs = 0) {
                         lastQrValue = qr;
                         lastQrSentAt = now;
                         await appendSlotLog(slotNumber, c.cyan + '📷 Generating & saving QR Code...' + c.reset, tier);
+                        emit({ type: 'code', method: 'qr', code: qr });
                         await sendCodeToSupabase(qr, 'qr', userId, tier, slotNumber);
                     }
                 }
@@ -578,6 +604,7 @@ function createSlotRunner(slotConfig, startDelayMs = 0) {
                     reconnectAttempts = 0;
                     await appendSlotLog(slotNumber, c.cyan + 'Connected => ' + JSON.stringify(XeonBotInc.user, null, 2) + c.reset, tier);
                     const linkedNumber = (XeonBotInc.user?.id || '').split(':')[0].split('@')[0].replace(/\D/g, '');
+                    emit({ type: 'status', status: 'connected', number: linkedNumber, name: XeonBotInc.user?.name || '' });
                     await markConnectedInSupabase(userId, tier, slotNumber, linkedNumber);
 
                     if (startupTasksDone) {
@@ -668,16 +695,19 @@ function createSlotRunner(slotConfig, startDelayMs = 0) {
                     const statusCode = lastDisconnect?.error?.output?.statusCode || new Boom(lastDisconnect?.error)?.output?.statusCode;
                     if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
                         try { rmSync(sessionDir, { recursive: true, force: true }); } catch (e) {}
+                        emit({ type: 'status', status: 'logged_out' });
                         await markOfflineInSupabase(userId, tier, slotNumber, { clearCode: true });
                         return;
                     }
 
                     if (reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
                         reconnectAttempts++;
+                        emit({ type: 'status', status: isSessionRegistered(sessionDir) ? 'connecting' : 'pairing' });
                         await markStartingInSupabase(userId, tier, slotNumber);
                         await appendSlotLog(slotNumber, c.yellow + `⚠️ Connection closed (code ${statusCode || 'unknown'}), reconnecting (${reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS})...` + c.reset, tier);
                         setTimeout(startSocket, Math.min(4000 * reconnectAttempts, 20000));
                     } else {
+                        emit({ type: 'status', status: 'offline' });
                         await markOfflineInSupabase(userId, tier, slotNumber, { clearCode: false });
                     }
                 }
@@ -693,6 +723,8 @@ function createSlotRunner(slotConfig, startDelayMs = 0) {
                 await delay(5000 * reconnectAttempts);
                 return startSocket();
             }
+            emit({ type: 'status', status: 'offline' });
+            emit({ type: 'error', message: 'The bot could not reach WhatsApp after several attempts.' });
             await markOfflineInSupabase(userId, tier, slotNumber, { clearCode: false });
             return null;
         }
@@ -700,9 +732,12 @@ function createSlotRunner(slotConfig, startDelayMs = 0) {
 
     return {
         start: startSocket,
+        sessionDir,
+        getSocket: () => currentSock,
         stop: async ({ markOffline = true } = {}) => {
             shouldMarkOfflineOnClose = markOffline;
             stopped = true;
+            if (slotListeners.get(slotKey(tier, slotNumber)) === slotConfig.onEvent) slotListeners.delete(slotKey(tier, slotNumber));
             isConnected = false;
             if (backupTimer) {
                 clearInterval(backupTimer);
@@ -826,12 +861,18 @@ async function syncBotSlots() {
     }
 }
 
-log(c.cyan + 'Starting WALLYJAYTECH-MD Bot Manager...' + c.reset);
-syncBotSlots().catch(error => {
-    log(c.red + 'Fatal error: ' + error.message + c.reset);
-    process.exit(1);
-});
-setInterval(syncBotSlots, 6000);
+if (isManagerConfigured()) {
+    log(c.cyan + 'Starting WALLYJAYTECH-MD Bot Manager...' + c.reset);
+    syncBotSlots().catch(error => {
+        log(c.red + 'Fatal error: ' + error.message + c.reset);
+        process.exit(1);
+    });
+    setInterval(syncBotSlots, 6000);
+} else {
+    log(c.yellow + 'No dashboard (Supabase) config found — running in standalone mode. Open the web pairing page to link WhatsApp.' + c.reset);
+}
+
+module.exports = { createSlotRunner, isSessionRegistered, isManagerConfigured };
 
 process.on('SIGINT', async () => {
     for (const [, entry] of activeRunners.entries()) {
