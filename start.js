@@ -2,7 +2,7 @@ const { spawn } = require('child_process');
 let child, stopping = false;
 
 function start() {
-  child = spawn(process.execPath, ['index.js'], { stdio: 'inherit' });
+  child = spawn(process.execPath, ['server.js'], { stdio: 'inherit' });
   
   child.on('exit', code => {
     if (stopping) return process.exit(0);
